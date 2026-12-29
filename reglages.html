@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Réglages de l’overlay</title>
+<style>
+  :root{--fond:#cfcfcd;--case:#ececea;--encre:#1b1b1b;color-scheme:light}
+  @media (prefers-color-scheme:dark){:root{--fond:#161616;--case:#262626;--encre:#ececea;color-scheme:dark}}
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px 16px;background:var(--fond);color:var(--encre);font-family:"Source Code Pro",Consolas,monospace}
+  main{max-width:640px;margin:auto;display:grid;gap:14px}
+  h1{margin:0;font-size:22px;letter-spacing:5px}
+  section{background:var(--case);border:2px solid var(--encre);border-radius:12px;padding:16px;display:grid;gap:12px}
+  label{display:grid;gap:5px;font-size:14px}
+  input,button{font:inherit;color:var(--encre);background:transparent;border:2px solid var(--encre);border-radius:8px;padding:9px 11px;min-width:0}
+  button{cursor:pointer;font-weight:700}
+  button:hover,button:focus-visible{background:var(--encre);color:var(--case)}
+  small{opacity:.75}
+  iframe{border:0;width:100%;max-width:396px;aspect-ratio:528/347;justify-self:center;color-scheme:normal}
+</style>
+</head>
+<body>
+<main>
+  <h1>OVERLAY — RÉGLAGES</h1>
+
+  <section>
+    <label>Chaîne Twitch<input id="chaine" placeholder="nom de la chaîne" autocomplete="off"></label>
+    <label>Jeton API Streamlabs (facultatif)<input id="token" type="password" autocomplete="off"></label>
+    <small>Paramètres → Remote Control, ou Mobile → Third Party Connections.</small>
+    <label>Nom du micro (facultatif)<input id="micro" placeholder="détection automatique"></label>
+    <label>Nom de l’audio du bureau (facultatif)<input id="bureau" placeholder="détection automatique"></label>
+  </section>
+
+  <section>
+    <iframe id="apercu" title="Aperçu de l’overlay"></iframe>
+    <button id="tester">Tester Twitch</button>
+    <small id="resultat" aria-live="polite">L’aperçu ne teste pas le micro ni le casque.</small>
+  </section>
+
+  <section>
+    <label>Ton lien pour Streamlabs<input id="lien" type="password" readonly></label>
+    <button id="copier">Copier le lien</button>
+    <small>Source navigateur : largeur <b>528</b>, hauteur <b>347</b>. Le lien contient ton jeton : ne le montre pas en stream.</small>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const base = new URL('index.html', location.href.split(/[?#]/)[0]).href;
+const nom = () => $('chaine').value.trim().replace(/^.*twitch\.tv\//i, '').replace(/\/.*$/, '').toLowerCase();
+let attente;
+
+function lien() {
+  const q = new URLSearchParams();
+  if (nom()) q.set('chaine', nom());
+  for (const c of ['micro', 'bureau']) if ($(c).value.trim()) q.set(c, $(c).value.trim());
+  const jeton = $('token').value.trim();
+  $('lien').value = base + (q.size ? '?' + q : '') + (jeton ? '#' + new URLSearchParams({token: jeton}) : '');
+  $('copier').textContent = 'Copier le lien';
+}
+function apercu() {
+  $('apercu').src = base + '?chaine=' + encodeURIComponent(nom());
+}
+document.querySelectorAll('input').forEach(i => i.addEventListener('input', lien));
+$('chaine').addEventListener('input', () => {
+  clearTimeout(attente);
+  attente = setTimeout(apercu, 700);
+});
+
+$('copier').onclick = async () => {
+  if (!nom()) { $('copier').textContent = 'Indique d’abord la chaîne'; return; }
+  try {
+    await navigator.clipboard.writeText($('lien').value);
+    $('copier').textContent = 'Lien copié';
+  } catch (e) {
+    $('lien').type = 'text';
+    $('lien').select();
+    $('copier').textContent = 'Copie-le avec Ctrl + C';
+  }
+};
+
+$('tester').onclick = async () => {
+  if (!nom()) { $('resultat').textContent = 'Indique d’abord la chaîne.'; return; }
+  $('resultat').textContent = 'Test en cours…';
+  const lire = async type => {
+    try {
+      const r = await fetch(`https://decapi.me/twitch/${type}/${encodeURIComponent(nom())}`);
+      return (await r.text()).trim();
+    } catch (e) { return 'injoignable'; }
+  };
+  const [live, abonnes, subs] = await Promise.all(['uptime', 'followcount', 'subcount'].map(lire));
+  $('resultat').textContent = `Live : ${live} | Followers : ${abonnes} | Subs : ${/^\d+$/.test(subs) ? subs : 'non autorisé ou indisponible'}`;
+};
+
+lien();
+apercu();
+</script>
+</body>
+</html>

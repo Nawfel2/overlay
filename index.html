@@ -86,47 +86,37 @@ if (chaine) {
   setInterval(subs, 120000);
 }
 
-// OBS (mute)
-const etat = (id, muet) => {
-  $(id).classList.toggle('muet', muet);
-};
-const sha = async s => btoa(String.fromCharCode(...new Uint8Array(
-  await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))));
-
+// Streamlabs Desktop (mute micro et casque) : #token=TonJeton à la fin du lien
+const etat = (id, muet) => $(id).classList.toggle('muet', !!muet);
 function connecter() {
-  const ws = new WebSocket(`ws://localhost:${port}`);
-  const demander = (type, data) => ws.send(JSON.stringify(
-    {op: 6, d: {requestType: type, requestId: type + '|' + (data?.inputName || ''), requestData: data}}));
-
-  ws.onmessage = async msg => {
-    const {op, d} = JSON.parse(msg.data);
-    if (op === 0) {
-      const id = {rpcVersion: 1, eventSubscriptions: 8};
-      if (d.authentication) {
-        const secret = await sha((h.get('mdp') || '') + d.authentication.salt);
-        id.authentication = await sha(secret + d.authentication.challenge);
-      }
-      ws.send(JSON.stringify({op: 1, d: id}));
-    } else if (op === 2) {
-      demander('GetSpecialInputs');
-    } else if (op === 7 && d.requestStatus.result) {
-      const [type, nom] = d.requestId.split('|');
-      const r = d.responseData;
-      if (type === 'GetSpecialInputs') {
-        micro = micro || r.mic1;
-        bureau = bureau || r.desktop1;
-        [micro, bureau].filter(Boolean).forEach(n => demander('GetInputMute', {inputName: n}));
-      }
-      if (type === 'GetInputMute') etat(nom === micro ? 'mic' : 'casque', r.inputMuted);
-    } else if (op === 5) {
-      const e = d.eventData;
-      if (d.eventType === 'InputMuteStateChanged') {
-        if (e.inputName === micro) etat('mic', e.inputMuted);
-        if (e.inputName === bureau) etat('casque', e.inputMuted);
-      }
+  const jeton = h.get('token');
+  if (!jeton) return;
+  const ws = new WebSocket(`ws://127.0.0.1:${q.get('port') || 59650}/api/websocket`);
+  let boucle;
+  const envoyer = (id, method, resource, args = []) =>
+    ws.send(JSON.stringify({jsonrpc: '2.0', id, method, params: {resource, args}}));
+  ws.onopen = () => envoyer(1, 'auth', 'TcpServerService', [jeton]);
+  ws.onmessage = msg => {
+    const r = JSON.parse(msg.data);
+    if (r.id === 1 && !r.error) {
+      const lireSources = () => envoyer(2, 'getSources', 'SourcesService');
+      lireSources();
+      boucle = setInterval(lireSources, 500);
+    }
+    if (r.id === 2 && Array.isArray(r.result)) {
+      const trouver = (nom, type) => nom
+        ? r.result.find(s => s.name === nom)
+        : r.result.filter(s => type.test(s.type))
+            .sort((x, y) => (y.channel != null) - (x.channel != null))[0];
+      const m = trouver(micro, /^(wasapi|coreaudio)_input_capture$/);
+      const c = trouver(bureau, /^(wasapi|coreaudio)_output_capture$/);
+      etat('mic', m && m.muted);
+      etat('casque', c && c.muted);
     }
   };
   ws.onclose = () => {
+    clearInterval(boucle);
+    etat('mic', false); etat('casque', false);
     setTimeout(connecter, 3000);
   };
 }
