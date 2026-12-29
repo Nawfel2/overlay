@@ -28,7 +28,7 @@
 // Réglages dans le lien : index.html?chaine=TonNom#mdp=TonMotDePasse
 const q = new URLSearchParams(location.search);
 const h = new URLSearchParams(location.hash.slice(1));
-const chaine = (q.get('chaine') || 'chxt0s').trim().toLowerCase();
+const chaine = (q.get('chaine') || '').trim().toLowerCase();
 let micro = q.get('micro'), bureau = q.get('bureau');
 const port = q.get('port') || 4455;
 const $ = id => document.getElementById(id);
